@@ -447,10 +447,17 @@ class Repository(private val prefs: Prefs) {
     }
 
     /** One page of a platform's catalog for the "More" screen. lang = null means "any language made in India". */
-    suspend fun morePage(providerId: Int, kind: String, lang: String?, page: Int): List<Item> {
-        val t = tmdb ?: return emptyList()
-        val scope = if (lang != null) mapOf("with_original_language" to lang) else mapOf("with_origin_country" to "IN")
-        return safe { t.discoverWith(kind, scope + ott(providerId) + mapOf("page" to page.toString(), "vote_count.gte" to "1")) } ?: emptyList()
+    suspend fun morePage(providerId: Int, kind: String, page: Int): List<Item> = coroutineScope {
+        val t = tmdb ?: return@coroutineScope emptyList<Item>()
+        val tv = kind == "tv"
+        val dateKey = if (tv) "first_air_date" else "primary_release_date"
+        val extra = ott(providerId) + mapOf(
+            "page" to page.toString(), "vote_count.gte" to "1",
+            "sort_by" to "$dateKey.desc", "$dateKey.lte" to dateOffset(0)
+        )
+        // chosen languages only, fetched together, then merged newest first
+        langPriority().map { code -> async { safe { t.discoverWith(kind, extra + ("with_original_language" to code)) } ?: emptyList() } }
+            .awaitAll().flatten().sortedByDescending { it.year ?: "" }
     }
 
     private fun moreItem(name: String, providerId: Int, kind: String) = Item(
@@ -492,16 +499,15 @@ class Repository(private val prefs: Prefs) {
                 Row("Top rated · ${nm(k)}", langMerged(t, k, mapOf("sort_by" to "vote_average.desc", "vote_count.gte" to if (k == "tv") "100" else "200")))
             }
         } else {
+            // newest release first (already released only), with a More card at the end
             for (k in kinds) cand += {
-                Row("${provider.name} · ${nm(k)}", langMerged(t, k, ott(provider.id) + dated).let {
+                val key = if (k == "tv") "first_air_date" else "primary_release_date"
+                Row("Latest on ${provider.name} · ${nm(k)}", langMerged(t, k, ott(provider.id) + dated + mapOf("sort_by" to "$key.desc", "$key.lte" to today)).let {
                     if (it.isEmpty()) it else it + moreItem(provider.name, provider.id, k)
                 })
             }
+            for (k in kinds) cand += { Row("Popular on ${provider.name} · ${nm(k)}", langMerged(t, k, ott(provider.id) + dated)) }
             for (k in kinds) cand += { Row("Top rated on ${provider.name} · ${nm(k)}", langMerged(t, k, ott(provider.id) + mapOf("sort_by" to "vote_average.desc", "vote_count.gte" to "20"))) }
-            for (k in kinds) cand += {
-                Row("New on ${provider.name} · ${nm(k)}", langMerged(t, k, ott(provider.id) + dated + if (k == "tv") mapOf("first_air_date.gte" to since)
-                    else mapOf("primary_release_date.gte" to since)))
-            }
         }
         // Fetch up to four candidates at a time; only ask for more when some of them came back empty.
         val out = ArrayList<Row>()

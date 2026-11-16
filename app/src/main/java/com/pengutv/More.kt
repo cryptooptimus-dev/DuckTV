@@ -37,33 +37,29 @@ import kotlinx.coroutines.launch
 fun MoreScreen(prefs: Prefs, name: String, providerId: Int, kind: String, onOpen: (Item) -> Unit) {
     val repo = remember { Repository(prefs) }
     val scope = rememberCoroutineScope()
-    val langs = remember { repo.langPriority() }
+    val cols = 6
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     val seen = remember { HashSet<Int>() }
-    var stage by remember { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(1) }
+    var rows by remember { mutableIntStateOf(0) }       // rows on screen: 4 first, 4 more per click
     var done by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    /** Pulls pages (language by language) until at least [minNew] new titles were added or the platform is exhausted. */
-    suspend fun fill(minNew: Int) {
-        var added = 0
-        while (added < minNew && !done) {
-            val lang = langs.getOrNull(stage)   // past the language list: anything made in India
-            val got = repo.morePage(providerId, kind, lang, page)
+    /** Pulls pages (newest first) until [need] titles are loaded or the platform is exhausted. */
+    suspend fun fill(need: Int) {
+        while (items.size < need && !done) {
+            val got = repo.morePage(providerId, kind, page)
             val fresh = got.filter { it.tmdbId != null && seen.add(it.tmdbId) }
-            if (fresh.isNotEmpty()) { items = items + fresh; added += fresh.size }
-            if (got.isEmpty() || page >= 6) {
-                stage++; page = 1
-                if (stage > langs.size) done = true
-            } else page++
+            if (fresh.isNotEmpty()) items = items + fresh
+            if (got.isEmpty() || page >= 25) done = true else page++
         }
     }
 
     fun more() {
-        if (busy || done) return
+        if (busy) return
         busy = true
-        scope.launch { try { fill(24) } finally { busy = false } }
+        rows += 4
+        scope.launch { try { fill(rows * cols) } finally { busy = false } }
     }
     LaunchedEffect(Unit) { more() }
 
@@ -84,20 +80,20 @@ fun MoreScreen(prefs: Prefs, name: String, providerId: Int, kind: String, onOpen
 
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("$name · ${if (kind == "tv") "Series" else "Movies"}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Everything on $name · Telugu first, then Hindi, then other languages", color = Color.Gray, fontSize = 13.sp)
+        Text("Everything on $name · newest releases first", color = Color.Gray, fontSize = 13.sp)
         if (busy && items.isEmpty()) GlassLoading(modifier = Modifier.padding(vertical = 8.dp))
         LazyVerticalGrid(
-            GridCells.Adaptive(140.dp),
+            GridCells.Fixed(cols),
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            itemsIndexed(items) { i, item ->
+            itemsIndexed(items.take(rows * cols)) { i, item ->
                 PosterCard(item, onClick = { onOpen(item) }, modifier = if (i == 0) Modifier.focusRequester(firstPoster) else Modifier)
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                if (!done) Btn(if (busy) "Loading…" else "Load more", { more() }, Modifier.focusRequester(loadBtn))
+                if (!done || items.size > rows * cols) Btn(if (busy) "Loading…" else "Show 4 more rows", { more() }, Modifier.focusRequester(loadBtn))
                 else Text("That's everything on $name.", color = Color.Gray, fontSize = 14.sp)
             }
         }
