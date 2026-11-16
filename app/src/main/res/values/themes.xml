@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.DuckTV" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/penguin_bg</item>
+        <item name="android:colorBackground">@color/penguin_bg</item>
+        <item name="android:colorAccent">@color/penguin_beak</item>
+        <item name="android:statusBarColor">@color/penguin_bg</item>
+        <item name="android:navigationBarColor">@color/penguin_bg</item>
+    </style>
+</resources>
