@@ -22,7 +22,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -32,13 +31,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // ---------------- Setup ----------------
 @Composable
@@ -101,6 +100,12 @@ internal class SearchMemory {
 @Composable
 internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> Unit) {
     val client = remember { Repository(prefs).tmdb }
+    SearchContent(memory, client?.let { it::search }, onOpen)
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) -> SearchPage)?, onOpen: (Item) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val grid = rememberLazyGridState()
     var input by rememberSaveable { mutableStateOf("") }
@@ -119,6 +124,7 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
         if (client == null || query.isEmpty()) return
         keyboard?.hide()
         memory.record(query)
+        if (loading && submitted && !next) return
         submitted = true
         moveToResult = true
         next = false
@@ -137,11 +143,12 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
         loading = true
         try {
             if (!submitted && !next) delay(400)
-            val page = api.search(query, (previous?.page ?: 0) + 1)
+            val page = api(query, (previous?.page ?: 0) + 1)
             val merged = (previous?.titles.orEmpty() + page.titles).distinctBy(::itemKey)
             result = page.copy(titles = merged)
             memory.pages[key] = page.copy(titles = merged)
             if (previous == null) grid.scrollToItem(0)
+            else if (merged.size > previous.titles.size) grid.scrollToItem(previous.titles.size)
             if (merged.isEmpty()) moveToResult = false
         } catch (cancel: CancellationException) {
             throw cancel
@@ -152,7 +159,9 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
             loading = false
         }
     }
-    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(32.dp)
+        .onFocusChanged { if (!it.hasFocus) moveToResult = false }
+        .focusGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             input, {
                 input = it
@@ -168,7 +177,7 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
             Text("Add a TMDB key in Settings to search.", color = Color.LightGray)
             return@Column
         }
-        if (query.isNotEmpty()) Btn("Search", { submit() })
+        if (query.isNotEmpty()) Btn("Search", { submit() }, Modifier.tvTarget("submit"))
         when {
             error -> Btn("Search failed · Retry", { attempt++ })
             loading -> Text("Searching…", color = Color.LightGray)
@@ -178,7 +187,7 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(memory.recent.size) { i ->
                             val term = memory.recent[i]
-                            Btn(term, { input = term; next = false; submitted = true; attempt++ })
+                            Btn(term, { input = term; next = false; submitted = true; moveToResult = true; attempt++ })
                         }
                     }
                     Btn("Clear history", { memory.recent.clear(); memory.pages.clear() })

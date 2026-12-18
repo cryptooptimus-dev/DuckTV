@@ -16,7 +16,7 @@ android {
     namespace = "com.pengutv"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.ducktv.app"
+        applicationId = if (project.hasProperty("tvPreview")) "com.ducktv.app.preview" else "com.ducktv.app"
         minSdk = 21
         targetSdk = 34
         // CI passes VERSION_CODE (the run number) so every build is newer than the last and installs over it
@@ -36,6 +36,7 @@ android {
     }
     // One fixed signing key for every build, so a new APK installs OVER the old one (no uninstall, data kept)
     signingConfigs { getByName("debug") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
+    testOptions.unitTests.isIncludeAndroidResources = true
     buildFeatures { compose = true; buildConfig = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions {
@@ -46,6 +47,10 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.compose.ui:ui-test-junit4:1.6.8")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.6.8")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

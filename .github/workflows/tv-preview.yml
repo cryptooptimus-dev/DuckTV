@@ -1,0 +1,33 @@
+name: DuckTV test APK
+on:
+  push:
+    branches: [dev/tv-navigation]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Build standalone TV preview
+        run: |
+          sed -i 's/>DuckTV</>DuckTV Preview</' app/src/main/res/values/strings.xml
+          gradle -PtvPreview :app:assembleDebug --no-daemon
+          cd app/build/outputs/apk/debug
+          mv app-debug.apk DuckTV-Preview.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify DuckTV-Preview.apk
+          sha256sum DuckTV-Preview.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuckTV-Preview
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Run remote focus and search regression tests
+        run: gradle -PtvPreview :app:testDebugUnitTest --no-daemon --console=plain
+      - name: Show test results
+        if: always()
+        run: grep -E 'testsuite |<failure' app/build/test-results/testDebugUnitTest/*.xml | cut -c 1-400 || true

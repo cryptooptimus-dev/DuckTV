@@ -87,7 +87,7 @@ fun App() {
     val searches = remember(version) { SearchMemory() }
     var tick by remember { mutableIntStateOf(0) }    // bump to refresh the clock format
     var update by remember { mutableStateOf<UpdateInfo?>(null) }   // a newer version is available
-    LaunchedEffect(Unit) { delay(4000); update = Updater.check() }
+    LaunchedEffect(Unit) { if (!BuildConfig.APPLICATION_ID.endsWith(".preview")) { delay(4000); update = Updater.check() } }
 
     BackHandler(enabled = screen != Screen.Home) {
         val s = screen
