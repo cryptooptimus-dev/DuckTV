@@ -1,7 +1,7 @@
 package com.pengutv
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,12 +96,12 @@ fun Focusable(
     content: @Composable BoxScope.(Boolean) -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.07f else 1f, spring(dampingRatio = 0.75f, stiffness = 500f), label = "focusScale")
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(115), label = "focusScale")
     Box(
         modifier
             .scale(scale)
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
-            .shadow(if (focused) 16.dp else 0.dp, shape, clip = false)
+            .shadow(if (focused) 4.dp else 0.dp, shape, clip = false)
             .border(2.dp, if (focused && ring) Color(0xCCFFFFFF) else Color.Transparent, shape)
             .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -228,8 +228,8 @@ fun Modifier.dpadEscape(): Modifier {
     return onPreviewKeyEvent { e ->
         if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
             when (e.key) {
-                androidx.compose.ui.input.key.Key.DirectionDown -> { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down); true }
-                androidx.compose.ui.input.key.Key.DirectionUp -> { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Up); true }
+                androidx.compose.ui.input.key.Key.DirectionDown -> { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
+                androidx.compose.ui.input.key.Key.DirectionUp -> { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Up) }
                 else -> false
             }
         } else false

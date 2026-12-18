@@ -81,6 +81,7 @@ fun App() {
         )
     }
     var version by remember { mutableIntStateOf(0) } // bump to reload after setup changes
+    val searches = remember(version) { SearchMemory() }
     var tick by remember { mutableIntStateOf(0) }    // bump to refresh the clock format
     var update by remember { mutableStateOf<UpdateInfo?>(null) }   // a newer version is available
     LaunchedEffect(Unit) { delay(4000); update = Updater.check() }
@@ -139,7 +140,7 @@ fun App() {
                                 onAddM3u = { screen = Screen.M3u }
                             )
                             Screen.M3u -> M3uScreen(prefs) { screen = Screen.Live }
-                            Screen.Search -> SearchScreen(prefs, open)
+                            Screen.Search -> SearchScreen(prefs, searches, open)
                             Screen.Coffee -> CoffeeScreen()
                             Screen.Settings, Screen.Info -> SettingsHub(
                                 prefs, onChanged = { tick++ },

@@ -28,7 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -81,55 +85,130 @@ fun SetupScreen(prefs: Prefs, onDone: () -> Unit) {
 }
 
 // ---------------- Search ----------------
+internal class SearchMemory {
+    val pages = object : LinkedHashMap<String, SearchPage>(6, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchPage>) = size > 5
+    }
+    val recent = androidx.compose.runtime.mutableStateListOf<String>()
+    fun record(query: String) {
+        recent.removeAll { it.equals(query, ignoreCase = true) }
+        recent.add(0, query)
+        if (recent.size > 10) recent.removeAt(10)
+    }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun SearchScreen(prefs: Prefs, onOpen: (Item) -> Unit) {
-    val repo = remember { Repository(prefs) }
-    val scope = rememberCoroutineScope()
-    val focus = LocalFocusManager.current
-    val firstResult = remember { FocusRequester() }
-    var q by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Item>>(emptyList()) }
-    var msg by remember { mutableStateOf<String?>(if (repo.tmdb == null) "Add a TMDB key in Settings to search." else null) }
+internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> Unit) {
+    val client = remember { Repository(prefs).tmdb }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val grid = rememberLazyGridState()
+    var input by rememberSaveable { mutableStateOf("") }
+    val query = input.trim()
+    val key = query.lowercase()
+    var attempt by remember { mutableStateOf(0) }
+    var submitted by remember { mutableStateOf(false) }
+    var moveToResult by remember { mutableStateOf(false) }
+    var result by remember(key) { mutableStateOf(memory.pages[key]) }
+    var error by remember(key) { mutableStateOf(false) }
+    var loading by remember(key) { mutableStateOf(false) }
+    var next by remember(key) { mutableStateOf(false) }
+    val titles = result?.titles.orEmpty()
 
-    fun run() {
-        val t = repo.tmdb ?: return
-        focus.clearFocus() // closes the on-screen keyboard so the remote can reach the results
-        scope.launch {
-            msg = "Searching…"
-            try { results = t.search(q); msg = if (results.isEmpty()) "No results." else "Use the remote to pick a result ▼" }
-            catch (e: Exception) { msg = "Search failed: ${e.message}" }
-        }
+    fun submit() {
+        if (client == null || query.isEmpty()) return
+        keyboard?.hide()
+        memory.record(query)
+        submitted = true
+        moveToResult = true
+        next = false
+        attempt++
     }
 
-    // When results arrive, move remote focus straight onto the first poster.
-    LaunchedEffect(results) {
-        if (results.isNotEmpty()) {
-            delay(200)
-            try { firstResult.requestFocus() } catch (e: Exception) { /* grid not laid out yet */ }
+    LaunchedEffect(key, attempt) {
+        val api = client ?: return@LaunchedEffect
+        if (query.isBlank() || (query.length < 2 && !submitted)) return@LaunchedEffect
+        val previous = result
+        if (previous != null && !next) {
+            if (submitted) grid.scrollToItem(0)
+            return@LaunchedEffect
+        }
+        error = false
+        loading = true
+        try {
+            if (!submitted && !next) delay(400)
+            val page = api.search(query, (previous?.page ?: 0) + 1)
+            val merged = (previous?.titles.orEmpty() + page.titles).distinctBy(::itemKey)
+            result = page.copy(titles = merged)
+            memory.pages[key] = page.copy(titles = merged)
+            if (previous == null) grid.scrollToItem(0)
+            if (merged.isEmpty()) moveToResult = false
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            error = true
+            moveToResult = false
+        } finally {
+            loading = false
         }
     }
-
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
-            q, { q = it }, label = { Text("Search movies & series") }, singleLine = true,
+            input, {
+                input = it
+                submitted = false
+                moveToResult = false
+                next = false
+            }, label = { Text("Search movies & series") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().dpadEscape(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { run() })
+            keyboardActions = KeyboardActions(onSearch = { submit() })
         )
-        Btn("Search", { run() })
-        msg?.let { Text(it, color = Color.LightGray) }
+        if (client == null) {
+            Text("Add a TMDB key in Settings to search.", color = Color.LightGray)
+            return@Column
+        }
+        if (query.isNotEmpty()) Btn("Search", { submit() })
+        when {
+            error -> Btn("Search failed · Retry", { attempt++ })
+            loading -> Text("Searching…", color = Color.LightGray)
+            query.isEmpty() -> {
+                if (memory.recent.isNotEmpty()) {
+                    Text("Recent searches", color = TextDim)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(memory.recent.size) { i ->
+                            val term = memory.recent[i]
+                            Btn(term, { input = term; next = false; submitted = true; attempt++ })
+                        }
+                    }
+                    Btn("Clear history", { memory.recent.clear(); memory.pages.clear() })
+                }
+            }
+            result == null -> Text("Enter another character or press Search.", color = TextDim)
+            titles.isEmpty() -> Text("No matching movies or series.", color = TextDim)
+        }
         LazyVerticalGrid(
-            GridCells.Adaptive(140.dp),
+            GridCells.Adaptive(140.dp), state = grid,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            itemsIndexed(results) { i, item ->
-                PosterCard(
-                    item, onClick = { onOpen(item) },
-                    modifier = if (i == 0) Modifier.focusRequester(firstResult) else Modifier
-                )
+            itemsIndexed(titles, key = { _, item -> itemKey(item) }) { i, item ->
+                val first = remember { FocusRequester() }
+                if (i == 0 && moveToResult && !loading) {
+                    LaunchedEffect(attempt) {
+                        first.requestFocus()
+                        moveToResult = false
+                    }
+                }
+                PosterCard(item, onClick = { memory.record(query); onOpen(item) },
+                    modifier = Modifier.focusRequester(first))
+            }
+            if (result?.hasNext == true && !error) item {
+                Btn(if (loading) "Loading…" else "More results", {
+                    if (!loading) { next = true; moveToResult = false; attempt++ }
+                })
             }
         }
     }

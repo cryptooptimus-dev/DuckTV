@@ -32,7 +32,7 @@ class PenguApp : Application(), coil.ImageLoaderFactory {
     override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this)
         .crossfade(false)
         .allowRgb565(true)
-        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.15).build() }
+        .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(if ((getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice) 0.09 else 0.15).build() }
         .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("img")).maxSizeBytes(150L * 1024 * 1024).build() }
         .build()
 

@@ -49,7 +49,7 @@ import java.util.concurrent.TimeUnit
 @Serializable data class ProxyHeaders(val request: Map<String, String>? = null)
 
 // ---------- TMDB models ----------
-@Serializable data class TmdbList(val results: List<TmdbItem> = emptyList())
+@Serializable data class TmdbList(val total_pages: Int = 1, val results: List<TmdbItem> = emptyList())
 @Serializable data class TmdbItem(
     val id: Int, val title: String? = null, val name: String? = null, val overview: String? = null,
     val poster_path: String? = null, val backdrop_path: String? = null,
@@ -86,6 +86,8 @@ fun List<Item>.langSorted(): List<Item> = sortedBy {
 data class Episode(val number: Int, val title: String, val overview: String?, val still: String?)
 
 // ---------- Networking ----------
+private val metadataGate = Semaphore(5)
+
 object Net {
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
@@ -98,11 +100,24 @@ object Net {
     suspend fun get(url: String, readTimeoutSec: Long = 30, maxBytes: Long = 8L * 1024 * 1024): String = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url).header("User-Agent", "DuckTV/1.0").build()
         val c = client.newBuilder().readTimeout(readTimeoutSec, TimeUnit.SECONDS).callTimeout(readTimeoutSec + 15, TimeUnit.SECONDS).build()
-        c.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
-            val src = r.body?.source() ?: return@use ""
-            if (src.request(maxBytes + 1)) throw java.io.IOException("Response too large")
-            src.readUtf8()
+        val call = c.newCall(req)
+        kotlinx.coroutines.suspendCancellableCoroutine<String> { pending ->
+            pending.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    pending.resumeWith(Result.failure(e))
+                }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    pending.resumeWith(runCatching {
+                        response.use { r ->
+                            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+                            val src = r.body?.source() ?: return@use ""
+                            if (src.request(maxBytes + 1)) throw java.io.IOException("Response too large")
+                            src.readUtf8()
+                        }
+                    })
+                }
+            })
         }
     }
 }
@@ -291,12 +306,12 @@ fun normalizeAddonUrl(raw: String): String = raw.trim()
 // ---------- TMDB client ----------
 class TmdbClient(private val key: String) {
     private val base = "https://api.themoviedb.org/3"
-    private val gate = Semaphore(8)
+    private val gate = metadataGate
 
     private suspend fun call(path: String, params: Map<String, String> = emptyMap()): String {
         val sb = StringBuilder("$base$path?api_key=${enc(key)}&language=en-US")
         params.forEach { (k, v) -> sb.append('&').append(k).append('=').append(enc(v)) }
-        return gate.withPermit { Net.get(sb.toString()) }   // at most 8 TMDB calls at once: the home screen asks for a lot
+        return gate.withPermit { Net.get(sb.toString()) }   // at most 5 TMDB calls at once: the home screen asks for a lot
     }
 
     suspend fun discover(kind: String, lang: String? = null, origin: String? = null): List<Item> {
@@ -321,10 +336,11 @@ class TmdbClient(private val key: String) {
         return r.results.map { it.toItem(kind) }
     }
 
-    suspend fun search(q: String): List<Item> {
-        val r: TmdbList = Net.json.decodeFromString(call("/search/multi", mapOf("query" to q)))
-        return r.results.filter { it.media_type == "movie" || it.media_type == "tv" }
+    suspend fun search(q: String, page: Int = 1): SearchPage = withContext(Dispatchers.Default) {
+        val r: TmdbList = Net.json.decodeFromString(call("/search/multi", mapOf("query" to q, "page" to page.toString())))
+        val titles = r.results.filter { it.media_type == "movie" || it.media_type == "tv" }
             .map { it.toItem(it.media_type!!) }
+        SearchPage(titles, page, page < minOf(r.total_pages, 500))
     }
 
     /** Logos of the streaming apps available in India: provider id to image URL. */
@@ -385,11 +401,15 @@ val OTT_PROVIDERS = listOf(
 fun providersFor(langs: Collection<String>): List<Ott> = OTT_PROVIDERS.filter { p -> langs.any { it in p.langs } }
 
 /** In-memory cache so Back from Details doesn't re-fetch every row. Cleared when settings change. */
+data class SearchPage(val titles: List<Item>, val page: Int, val hasNext: Boolean)
+
 object HomeCache {
     /** Home rows per "app|kind|languages" selection. */
-    val byKey = HashMap<String, List<Row>>()
+    val byKey = object : LinkedHashMap<String, List<Row>>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Row>>) = size > 8
+    }
     var logos: Map<Int, String>? = null
-    /** Selected app icon per screen (-1 = For You), kept when you go into a title and come back. */
+    /** Selected provider ID per screen (-1 = For You), kept when you go into a title and come back. */
     val sel = HashMap<String, Int>()
     var live: List<Row>? = null
     var liveAddon: List<Row>? = null
