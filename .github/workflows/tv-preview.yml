@@ -12,11 +12,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: "8.9" }
+        with: { gradle-version: "8.9", cache-read-only: false }
       - name: Build standalone TV preview
         run: |
           sed -i 's/>DuckTV</>DuckTV Preview</' app/src/main/res/values/strings.xml
-          gradle -PtvPreview :app:testDebugUnitTest :app:assembleDebug --continue --no-daemon --console=plain
+          gradle -PtvPreview :app:testDebugUnitTest :app:assembleDebug --build-cache --continue --no-daemon --console=plain
           cd app/build/outputs/apk/debug
           mv app-debug.apk DuckTV-Preview.apk
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify DuckTV-Preview.apk
@@ -28,4 +28,4 @@ jobs:
           if-no-files-found: error
       - name: Show test results
         if: always()
-        run: grep -E 'testsuite |<failure' app/build/test-results/testDebugUnitTest/*.xml | cut -c 1-400 || true
+        run: grep -E -A 5 'testsuite |<failure' app/build/test-results/testDebugUnitTest/*.xml | cut -c 1-600 || true
