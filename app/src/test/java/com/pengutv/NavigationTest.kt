@@ -91,6 +91,38 @@ class NavigationTest {
         assertNull(navigation)
     }
 
+    @Test fun returningToSearchKeepsTheSelectedPosterAndDoesNotRefetch() {
+        val memory = SearchMemory()
+        val detail = mutableStateOf(false)
+        val items = (1..40).map {
+            Item(null, it, "movie", "Film $it", null, null, null, null, null)
+        }
+        var calls = 0
+        ui.setContent {
+            val holder = rememberSaveableStateHolder()
+            if (detail.value) Btn("Return", { detail.value = false })
+            else holder.SaveableStateProvider("search") {
+                RouteContent("search") {
+                    SearchContent(memory, { _, _ ->
+                        calls++
+                        SearchPage(items, 1, false)
+                    }, { detail.value = true })
+                }
+            }
+        }
+        ui.onNode(hasSetTextAction()).performTextReplacement("film")
+        ui.onNodeWithText("Search").performClick()
+        ui.waitForIdle()
+        val grid = ui.onNode(hasScrollToIndexAction())
+        grid.performScrollToIndex(30)
+        val poster = ui.onNode(hasText("Film 31") and hasClickAction())
+        poster.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        poster.assertIsFocused().performClick()
+        ui.onNodeWithText("Return").performClick()
+        poster.assertIsFocused()
+        assertEquals(1, calls)
+    }
+
     @Test fun historyAndCacheStayBounded() {
         val memory = SearchMemory()
         repeat(15) {

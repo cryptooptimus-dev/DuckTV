@@ -93,6 +93,7 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
     var hint by remember { mutableStateOf<String?>(null) }
     val firstItem = continueList.takeIf { showContinue }?.firstOrNull()?.item ?: shown.firstOrNull()?.items?.firstOrNull()
     val info = focused ?: firstItem
+    val positions = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
 
     Column(Modifier.fillMaxSize()) {
         // ---- app icons ----
@@ -121,6 +122,7 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
                 Text(info.overview ?: "", color = TextDim, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
+        positions.SaveableStateProvider(key) {
         when {
             loading && !showContinue -> Box(Modifier.fillMaxSize(), Alignment.Center) { GlassLoading() }
             shown.isEmpty() && !showContinue ->
@@ -169,6 +171,7 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
                     }
                 }
             }
+        }
         }
     }
 }

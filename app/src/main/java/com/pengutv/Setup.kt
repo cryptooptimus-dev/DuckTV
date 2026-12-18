@@ -111,10 +111,10 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
 @Composable
 internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) -> SearchPage)?, onOpen: (Item) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val grid = rememberLazyGridState()
     var input by rememberSaveable { mutableStateOf("") }
     val query = input.trim()
     val key = query.lowercase()
+    val grid = androidx.compose.runtime.key(key) { rememberLazyGridState() }
     var attempt by remember { mutableStateOf(0) }
     var submitted by rememberSaveable { mutableStateOf(false) }
     var focusIndex by remember { mutableStateOf(-1) }
@@ -156,7 +156,7 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
         if (previous != null && !next) {
             error = false
             if (previous.titles.isEmpty()) focusIndex = -1
-            if (submitted) grid.scrollToItem(0)
+            if (attempt > 0 && submitted && previous.titles.isNotEmpty()) grid.scrollToItem(0)
             return@LaunchedEffect
         }
         error = false
@@ -238,15 +238,16 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             itemsIndexed(titles, key = { _, item -> itemKey(item) }) { i, item ->
-                val first = remember { FocusRequester() }
-                if (i == focusIndex && !loading) {
+                val requested = if (i == focusIndex && !loading) {
+                    val target = remember { FocusRequester() }
                     LaunchedEffect(attempt) {
-                        first.requestFocus()
+                        target.requestFocus()
                         focusIndex = -1
                     }
-                }
+                    Modifier.focusRequester(target)
+                } else Modifier
                 PosterCard(item, onClick = { memory.record(query); onOpen(item) },
-                    modifier = Modifier.tvTarget("result/${itemKey(item)}").focusRequester(first))
+                    modifier = Modifier.tvTarget("result/${itemKey(item)}").then(requested))
             }
             if (result?.hasNext == true && !error) item {
                 Btn(if (loading) "Loading…" else "More results", {

@@ -95,7 +95,8 @@ fun SettingsHub(
                     }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val scroll = androidx.compose.runtime.key(cat) { rememberScrollState() }
+            Column(Modifier.weight(1f).fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(CATS[cat].title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text(CATS[cat].subtitle, color = TextDim, fontSize = 14.sp)
                 when (cat) {
