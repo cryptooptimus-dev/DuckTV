@@ -160,7 +160,7 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
                 moveToResult = false
                 next = false
             }, label = { Text("Search movies & series") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().dpadEscape(),
+            modifier = Modifier.fillMaxWidth().tvTarget("query", true).dpadEscape(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit() })
         )
@@ -203,7 +203,7 @@ internal fun SearchScreen(prefs: Prefs, memory: SearchMemory, onOpen: (Item) -> 
                     }
                 }
                 PosterCard(item, onClick = { memory.record(query); onOpen(item) },
-                    modifier = Modifier.focusRequester(first))
+                    modifier = Modifier.tvTarget("result/${itemKey(item)}").focusRequester(first))
             }
             if (result?.hasNext == true && !error) item {
                 Btn(if (loading) "Loading…" else "More results", {

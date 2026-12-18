@@ -63,16 +63,16 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
     val langs = prefs.languages
     val langKey = langs.joinToString(",")
     val providers = remember(langKey) { providersFor(langs) }
-    val selKey = filter ?: "home"
-    var selected by remember { mutableIntStateOf(HomeCache.sel[selKey] ?: -1) }   // -1 = For You, else index into providers
-    val provider = providers.getOrNull(selected)
+    val selKey = remember(filter) { "${prefs.activeProfile}|${filter ?: "home"}" }
+    var selected by remember { mutableIntStateOf(HomeCache.sel[selKey] ?: -1) }   // -1 = For You, else provider ID
+    val provider = providers.firstOrNull { it.id == selected }
     var logos by remember { mutableStateOf(HomeCache.logos ?: emptyMap()) }
     LaunchedEffect(Unit) { if (logos.isEmpty()) logos = Repository(prefs).providerLogos() }
 
     // Continue Watching lives only on Home / For You and counts as one of the four rows
     var continueList by remember { mutableStateOf(if (filter == null) lib.continueList() else emptyList()) }
     var removedMsg by remember { mutableStateOf<String?>(null) }
-    val key = "${provider?.id ?: 0}|$filter|$langKey"
+    val key = "${provider?.id ?: 0}|$selKey|$langKey"
     var rows by remember(key) { mutableStateOf(HomeCache.byKey[key] ?: emptyList()) }
     var loading by remember(key) { mutableStateOf(HomeCache.byKey[key] == null) }
     LaunchedEffect(key) {
@@ -89,7 +89,7 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
     val showContinue = provider == null && continueList.isNotEmpty()
     val shown = if (showContinue) rows.take(3) else rows.take(4)
 
-    var focused by remember { mutableStateOf<Item?>(null) }
+    var focused by remember(key) { mutableStateOf<Item?>(null) }
     var hint by remember { mutableStateOf<String?>(null) }
     val firstItem = continueList.takeIf { showContinue }?.firstOrNull()?.item ?: shown.firstOrNull()?.items?.firstOrNull()
     val info = focused ?: firstItem
@@ -102,10 +102,10 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
             modifier = Modifier.fillMaxWidth().height(76.dp)
         ) {
             item {
-                SourceChip(null, "For You", selected == -1, { selected = -1; HomeCache.sel[selKey] = -1 }, { hint = "For You · ${langNames(langs)}" })
+                SourceChip(-1, null, "For You", selected == -1, { selected = -1; HomeCache.sel[selKey] = -1 }, { hint = "For You · ${langNames(langs)}" })
             }
-            itemsIndexed(providers) { i, p ->
-                SourceChip(logos[p.id], p.name, selected == i, { selected = i; HomeCache.sel[selKey] = i }, { hint = "${p.name} · ${langNames(langs)}" })
+            itemsIndexed(providers, key = { _, p -> p.id }) { _, p ->
+                SourceChip(p.id, logos[p.id], p.name, selected == p.id, { selected = p.id; HomeCache.sel[selKey] = p.id }, { hint = "${p.name} · ${langNames(langs)}" })
             }
         }
         // ---- what is under the cursor ----
@@ -138,9 +138,9 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 32.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            items(continueList) { p ->
+                            items(continueList, key = { itemKey(it.item) }) { p ->
                                 ContinueCard(
-                                    p, onClick = { onResume(p) },
+                                    p, modifier = Modifier.tvTarget("continue/${itemKey(p.item)}"), onClick = { onResume(p) },
                                     onLongClick = {
                                         lib.removeTitleProgress(itemKey(p.item))
                                         continueList = lib.continueList()
@@ -152,7 +152,7 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
                         }
                     }
                 }
-                items(shown) { row ->
+                items(shown, key = { "$key/${it.title}" }) { row ->
                     Column(Modifier.fillParentMaxHeight(), verticalArrangement = Arrangement.Center) {
                         Text(row.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 32.dp, bottom = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -160,9 +160,10 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 32.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            items(row.items) { it2 ->
-                                if (it2.type == "more") MoreCard(it2.title, { onMore(it2) })
-                                else PosterCard(it2, onClick = { onOpen(it2) }, onFocus = { focused = it2; hint = null })
+                            items(row.items, key = { "${it.type}/${itemKey(it)}" }) { it2 ->
+                                val target = Modifier.tvTarget("$key/${row.title}/${itemKey(it2)}")
+                                if (it2.type == "more") MoreCard(it2.title, { onMore(it2) }, target)
+                                else PosterCard(it2, modifier = target, onClick = { onOpen(it2) }, onFocus = { focused = it2; hint = null })
                             }
                         }
                     }
@@ -176,17 +177,17 @@ private fun langNames(codes: List<String>) = codes.mapNotNull { c -> LANGUAGES.f
 
 /** One app icon in the strip on top of Home: the platform logo (or its name until the logo arrives). */
 @Composable
-private fun SourceChip(logo: String?, name: String, selected: Boolean, onClick: () -> Unit, onFocus: () -> Unit) {
+private fun SourceChip(id: Int, logo: String?, name: String, selected: Boolean, onClick: () -> Unit, onFocus: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
-    Focusable(onClick, Modifier.size(width = if (logo == null) 104.dp else 56.dp, height = 56.dp), onFocus, shape = shape) { f ->
+    Focusable(onClick, Modifier.tvTarget("provider/$id", selected).size(width = if (id == -1) 104.dp else 56.dp, height = 56.dp), onFocus, shape = shape) { f ->
         Box(
             Modifier.fillMaxSize()
                 .background(if (logo != null) Color(0xFF1A1C21) else if (f) GlassFocus else GlassFill)
-                .border(if (selected) 3.dp else 0.dp, Accent, shape),
+                .border(3.dp, if (selected) Accent else Color.Transparent, shape),
             Alignment.Center
         ) {
             if (logo != null) AsyncImage(logo, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Text(name, color = if (f) Color.Black else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            else Text(if (id == -1) name else name.take(3), color = if (f) Color.Black else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                 modifier = Modifier.padding(horizontal = 6.dp))
         }
     }
@@ -228,7 +229,7 @@ fun DetailScreen(item: Item, repo: Repository, resume: Progress? = null, autoPla
     var tvId by remember { mutableStateOf<Int?>(null) }
     var seasons by remember { mutableStateOf(1) }
     var season by remember { mutableStateOf(1) }
-    var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
+    var episodes by remember(tvId, season) { mutableStateOf<List<Episode>>(emptyList()) }
     var streams by remember { mutableStateOf<List<Stream>?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var pickerTitle by remember { mutableStateOf("") }
@@ -270,7 +271,7 @@ fun DetailScreen(item: Item, repo: Repository, resume: Progress? = null, autoPla
     }
     LaunchedEffect(tvId, season) {
         val id = tvId ?: return@LaunchedEffect
-        episodes = try { repo.tmdb!!.episodes(id, season) } catch (e: Exception) { emptyList() }
+        episodes = try { repo.tmdb!!.episodes(id, season) } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (e: Exception) { emptyList() }
     }
 
     fun play(s: Stream, all: List<Stream> = listOf(s)) {
@@ -389,12 +390,12 @@ fun DetailScreen(item: Item, repo: Repository, resume: Progress? = null, autoPla
                     if (tvId == null && !native) Text("Add a TMDB key in Settings to browse episodes.", color = Color.LightGray, fontSize = 14.sp)
                     Text("Pick a season, then an episode to start playing.", color = Color.LightGray, fontSize = 13.sp)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(seasonNumbers) { n ->
+                        items(seasonNumbers, key = { it }) { n ->
                             Btn(if (n == season) "● Season $n" else "Season $n", { season = n })
                         }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(shownEpisodes) { ep ->
+                        itemsIndexed(shownEpisodes, key = { i, ep -> "$season/${ep.number}/$i" }) { _, ep ->
                             Focusable({
                                 if (native) load(item.nativeType, videos.firstOrNull { it.season == season && it.episode == ep.number }?.id, "${item.title} S$season E${ep.number}", "S$season E${ep.number}", autoPlayOn)
                                 else load("series", imdb?.let { "$it:$season:${ep.number}" }, "${item.title} S$season E${ep.number}", "S$season E${ep.number}", autoPlayOn)

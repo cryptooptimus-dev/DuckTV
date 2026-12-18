@@ -81,6 +81,9 @@ fun App() {
         )
     }
     var version by remember { mutableIntStateOf(0) } // bump to reload after setup changes
+    val saved = key(version) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
+    // Only keep the most recently opened provider grid while visiting its details.
+    val catalog = remember(version) { mutableStateOf(CatalogWindow()) }
     val searches = remember(version) { SearchMemory() }
     var tick by remember { mutableIntStateOf(0) }    // bump to refresh the clock format
     var update by remember { mutableStateOf<UpdateInfo?>(null) }   // a newer version is available
@@ -91,6 +94,7 @@ fun App() {
         screen = when (s) {
             is Screen.Detail -> s.back
             is Screen.More -> s.back
+            Screen.M3u -> Screen.Live
             Screen.Profiles, Screen.Sources -> Screen.Settings   // sub-pages of Settings go back to Settings
             Screen.Setup -> if (prefs.addonUrl.isBlank() && prefs.tmdbKey.isBlank()) Screen.Home else Screen.Settings
             else -> Screen.Home
@@ -102,7 +106,12 @@ fun App() {
     val openMore: (Item) -> Unit = { m ->
         val parts = m.nativeType.split(":")
         val pid = parts.getOrNull(0)?.toIntOrNull()
-        if (pid != null) screen = Screen.More(m.title, pid, parts.getOrElse(1) { "movie" }, screen)
+        if (pid != null) {
+            val kind = parts.getOrElse(1) { "movie" }
+            saved.removeState("more/$pid/$kind")
+            catalog.value = CatalogWindow()
+            screen = Screen.More(m.title, pid, kind, screen)
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, onPrimary = OnAccent, background = Bg, surface = Bg)) {
@@ -113,12 +122,19 @@ fun App() {
                 Screen.Setup -> SetupScreen(prefs) { version++; screen = Screen.Home }
                 Screen.Profiles -> ProfilesScreen(prefs) { version++; tick++; screen = Screen.Home }
                 is Screen.Detail -> DetailScreen(s.item, remember(s.item) { Repository(prefs) }, s.resume, prefs.autoPlay)
-                else -> Box(Modifier.fillMaxSize()) {
+                else -> {
+                    val route = when (s) {
+                        is Screen.More -> "more/${s.providerId}/${s.kind}"
+                        else -> s.javaClass.name
+                    }
+                    saved.SaveableStateProvider(route) {
+                    RouteContent(route) { focus ->
+                    Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().padding(start = 72.dp)) {
                         when (s) {
                             Screen.Home -> key(version) { HomeScreen(prefs, null, open, resume, openMore, { screen = Screen.Search }) }
                             Screen.Movies -> HomeScreen(prefs, "movie", open, resume, openMore, { screen = Screen.Search })
-                            is Screen.More -> MoreScreen(prefs, s.name, s.providerId, s.kind, open)
+                            is Screen.More -> MoreScreen(catalog.value, prefs, s.name, s.providerId, s.kind, open)
                             Screen.Series -> HomeScreen(prefs, "series", open, resume, openMore, { screen = Screen.Search })
                             Screen.Watchlist -> WatchlistScreen(open)
                             Screen.Live -> LiveScreen(
@@ -154,7 +170,10 @@ fun App() {
                             else -> {}
                         }
                     }
-                    NavRail(current = s, onNav = { screen = it }, modifier = Modifier.align(Alignment.CenterStart))
+                    NavRail(current = s, onNav = { screen = it }, focus = focus, modifier = Modifier.align(Alignment.CenterStart))
+                    }
+                    }
+                    }
                 }
             }
             }

@@ -193,7 +193,7 @@ object LiveLoader {
             val unique = cands.distinctBy { it.first.url }
             val total = unique.size
             val done = AtomicInteger(0)
-            val sem = Semaphore(16)
+            val sem = Semaphore(4)
             val cl = Net.client.newBuilder()
                 .connectTimeout(6, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
 
@@ -202,7 +202,8 @@ object LiveLoader {
                     async {
                         sem.withPermit {
                             val hgt = probe(c, cl)
-                            onProgress(done.incrementAndGet(), total)
+                            val count = done.incrementAndGet()
+                            if (count % 8 == 0 || count == total) onProgress(count, total)
                             if (hgt == null) null
                             else {
                                 val eff = if (hgt > 0) hgt else c.h
@@ -268,7 +269,7 @@ fun LiveScreen(prefs: Prefs, onPlay: (Item) -> Unit, onAddM3u: () -> Unit) {
     LaunchedEffect(reload) {
         if (HomeCache.liveAddon == null || reload > 0) {
             addonLoading = true
-            val r = try { Repository(prefs).liveAddonRows() } catch (e: Exception) { emptyList() }
+            val r = try { Repository(prefs).liveAddonRows() } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (e: Exception) { emptyList() }
             addonRows = r
             HomeCache.liveAddon = r
             addonLoading = false
@@ -280,7 +281,7 @@ fun LiveScreen(prefs: Prefs, onPlay: (Item) -> Unit, onAddM3u: () -> Unit) {
             loading = true; progress = ""
             val ch = try {
                 LiveLoader.load(ctx, prefs, force = reload > 0) { d, t -> progress = "Testing free channels… $d / $t" }
-            } catch (e: Exception) { emptyList() }
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (e: Exception) { emptyList() }
             rows = LiveLoader.toRows(ch)
             HomeCache.live = rows
             loading = false
@@ -292,7 +293,7 @@ fun LiveScreen(prefs: Prefs, onPlay: (Item) -> Unit, onAddM3u: () -> Unit) {
         LayoutRow(Modifier.padding(horizontal = 32.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Live TV", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.CenterVertically).padding(end = 16.dp))
-            Btn("Refresh", { reload++ })
+            Btn("Refresh", { if (!loading && !addonLoading) reload++ }, Modifier.tvTarget("refresh", true))
             Btn("Add M3U playlist (QR)", onAddM3u)
         }
         Text("Cricket first, then Telugu, then Hindi (free channels are 720p+ and tested). Press OK to play; dead links are skipped automatically.",
@@ -305,7 +306,8 @@ fun LiveScreen(prefs: Prefs, onPlay: (Item) -> Unit, onAddM3u: () -> Unit) {
                 if (loading && progress.isNotEmpty()) item {
                     Text(progress, color = Accent, fontSize = 13.sp, modifier = Modifier.padding(start = 32.dp))
                 }
-                items(allRows) { row ->
+                items(allRows.size) { index ->
+                    val row = allRows[index]
                     Column {
                         Text(row.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 32.dp, bottom = 8.dp))
@@ -313,7 +315,10 @@ fun LiveScreen(prefs: Prefs, onPlay: (Item) -> Unit, onAddM3u: () -> Unit) {
                             contentPadding = PaddingValues(horizontal = 32.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            items(row.items) { ch -> LiveCard(ch) { onPlay(ch) } }
+                            items(row.items.size) { i ->
+                                val ch = row.items[i]
+                                LiveCard(ch, Modifier.tvTarget("live/$index/$i/${ch.title}")) { onPlay(ch) }
+                            }
                         }
                     }
                 }

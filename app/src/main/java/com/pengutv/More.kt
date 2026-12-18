@@ -10,9 +10,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import kotlinx.coroutines.delay
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,16 +30,24 @@ import kotlinx.coroutines.launch
  * Everything on one streaming platform (the "More" card at the end of a row).
  * Telugu titles come first, then Hindi, then Tamil, Malayalam, Kannada, then anything else made in India.
  */
+internal class CatalogWindow {
+    val items = mutableStateOf<List<Item>>(emptyList())
+    val seen = HashSet<Int>()
+    val page = mutableIntStateOf(1)
+    val rows = mutableIntStateOf(0)
+    val done = mutableStateOf(false)
+}
+
 @Composable
-fun MoreScreen(prefs: Prefs, name: String, providerId: Int, kind: String, onOpen: (Item) -> Unit) {
+internal fun MoreScreen(window: CatalogWindow, prefs: Prefs, name: String, providerId: Int, kind: String, onOpen: (Item) -> Unit) {
     val repo = remember { Repository(prefs) }
     val scope = rememberCoroutineScope()
     val cols = 6
-    var items by remember { mutableStateOf<List<Item>>(emptyList()) }
-    val seen = remember { HashSet<Int>() }
-    var page by remember { mutableIntStateOf(1) }
-    var rows by remember { mutableIntStateOf(0) }       // rows on screen: 4 first, 4 more per click
-    var done by remember { mutableStateOf(false) }
+    var items by window.items
+    val seen = window.seen
+    var page by window.page
+    var rows by window.rows
+    var done by window.done
     var busy by remember { mutableStateOf(false) }
 
     /** Pulls pages (newest first) until [need] titles are loaded or the platform is exhausted. */
@@ -61,20 +66,11 @@ fun MoreScreen(prefs: Prefs, name: String, providerId: Int, kind: String, onOpen
         rows += 4
         scope.launch { try { fill(rows * cols) } finally { busy = false } }
     }
-    LaunchedEffect(Unit) { more() }
-
-    // Keep the remote cursor on THIS page: park it on the button while the first titles load, then move it
-    // onto the first poster. Without this Compose hands focus back to the first item of the menu (Home).
-    val firstPoster = remember { FocusRequester() }
-    val loadBtn = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(120)
-        try { loadBtn.requestFocus() } catch (e: Exception) { /* not laid out yet */ }
-    }
-    LaunchedEffect(items.isNotEmpty()) {
-        if (items.isNotEmpty()) {
-            delay(150)
-            try { firstPoster.requestFocus() } catch (e: Exception) { /* grid not laid out yet */ }
+        if (rows == 0) more()
+        else if (!done && items.size < rows * cols) {
+            busy = true
+            try { fill(rows * cols) } finally { busy = false }
         }
     }
 
@@ -89,11 +85,11 @@ fun MoreScreen(prefs: Prefs, name: String, providerId: Int, kind: String, onOpen
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            itemsIndexed(items.take(rows * cols)) { i, item ->
-                PosterCard(item, onClick = { onOpen(item) }, modifier = if (i == 0) Modifier.focusRequester(firstPoster) else Modifier)
+            itemsIndexed(items.take(rows * cols), key = { _, item -> itemKey(item) }) { i, item ->
+                PosterCard(item, onClick = { onOpen(item) }, modifier = Modifier.tvTarget("poster/${itemKey(item)}", i == 0))
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                if (!done || items.size > rows * cols) Btn(if (busy) "Loading…" else "Show 4 more rows", { more() }, Modifier.focusRequester(loadBtn))
+                if (!done || items.size > rows * cols) Btn(if (busy) "Loading…" else "Show 4 more rows", { more() }, Modifier.tvTarget("load", items.isEmpty() && !busy))
                 else Text("That's everything on $name.", color = Color.Gray, fontSize = 14.sp)
             }
         }

@@ -131,8 +131,8 @@ class Library private constructor(ctx: Context) {
 
 // ---------------- Continue Watching card ----------------
 @Composable
-fun ContinueCard(p: Progress, onClick: () -> Unit, onLongClick: () -> Unit, onFocus: () -> Unit) {
-    Focusable(onClick, Modifier.size(width = 230.dp, height = 130.dp), onFocus, onLongClick = onLongClick) {
+fun ContinueCard(p: Progress, modifier: Modifier = Modifier, onClick: () -> Unit, onLongClick: () -> Unit, onFocus: () -> Unit) {
+    Focusable(onClick, modifier.size(width = 230.dp, height = 130.dp), onFocus, onLongClick = onLongClick) {
         Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E))) {
             (p.item.backdrop ?: p.item.poster)?.let {
                 AsyncImage(it, p.item.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -180,9 +180,9 @@ fun WatchlistScreen(onOpen: (Item) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                gridItems(items) { item ->
+                gridItems(items, key = { itemKey(it) }) { item ->
                     Box {
-                        PosterCard(item, onClick = {
+                        PosterCard(item, modifier = Modifier.tvTarget(itemKey(item), item == items.firstOrNull()), onClick = {
                             if (edit) { lib.removeWatch(item); items = lib.watchlist(); if (items.isEmpty()) edit = false }
                             else onOpen(item)
                         })

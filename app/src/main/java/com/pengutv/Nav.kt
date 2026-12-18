@@ -1,6 +1,13 @@
 package com.pengutv
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,10 +61,27 @@ private fun isSettingsArea(s: Screen) = s == Screen.Settings || s == Screen.Prof
  * Slim icon rail. Pressing Left from the content (or moving onto it) expands it over the page and shows the names;
  * moving back to the content collapses it again.
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun NavRail(current: Screen, onNav: (Screen) -> Unit, modifier: Modifier = Modifier) {
+internal fun NavRail(current: Screen, focus: FocusRoute, onNav: (Screen) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    val width by animateDpAsState(if (expanded) 220.dp else 72.dp, label = "railWidth")
+    val width = if (expanded) 220.dp else 72.dp
+    val selectedItem = remember { FocusRequester() }
+    val manager = LocalFocusManager.current
+    val section = when (current) {
+        is Screen.More -> current.back
+        Screen.M3u -> Screen.Live
+        else -> current
+    }
+    fun returnToContent(): Boolean {
+        val previous = focus.active
+        if (previous != null) {
+            previous.requestFocus()
+            if (!expanded) return true
+        }
+        return manager.moveFocus(FocusDirection.Right)
+    }
+    BackHandler(enabled = expanded) { if (!returnToContent()) onNav(Screen.Home) }
     val entries = remember {
         listOf(
             NavEntry("Home", Icons.Rounded.Home, Screen.Home),
@@ -73,22 +96,27 @@ fun NavRail(current: Screen, onNav: (Screen) -> Unit, modifier: Modifier = Modif
     Column(
         modifier.width(width).fillMaxHeight()
             .onFocusChanged { expanded = it.hasFocus }
+            .onPreviewKeyEvent {
+                it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight && returnToContent()
+            }
+            .focusProperties { enter = { selectedItem } }
+            .focusGroup()
             .background(if (expanded) Panel.copy(alpha = 0.97f) else Bg)
             .padding(vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         entries.forEach { e ->
-            val selected = if (e.target == Screen.Settings) isSettingsArea(current) else current == e.target
-            NavItem(e.label, e.icon, selected, expanded) { onNav(e.target) }
+            val selected = if (e.target == Screen.Settings) isSettingsArea(section) else section == e.target
+            NavItem(e.label, e.icon, selected, expanded, selectedItem) { if (current == e.target) returnToContent() else onNav(e.target) }
         }
         Spacer(Modifier.weight(1f))
-        NavItem("Buy me a coffee", Icons.Rounded.LocalCafe, current == Screen.Coffee, expanded) { onNav(Screen.Coffee) }
+        NavItem("Buy me a coffee", Icons.Rounded.LocalCafe, current == Screen.Coffee, expanded, selectedItem) { onNav(Screen.Coffee) }
     }
 }
 
 @Composable
-private fun NavItem(label: String, icon: ImageVector, selected: Boolean, expanded: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.padding(horizontal = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(50), ring = false) { f ->
+private fun NavItem(label: String, icon: ImageVector, selected: Boolean, expanded: Boolean, selectedItem: FocusRequester, onClick: () -> Unit) {
+    Focusable(onClick, Modifier.then(if (selected) Modifier.focusRequester(selectedItem) else Modifier).padding(horizontal = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(50), ring = false) { f ->
         val dark = selected && !f
         LayoutRow(
             Modifier.fillMaxWidth().height(46.dp).background(if (f) Pill else if (selected) Accent else Color.Transparent),
@@ -108,8 +136,8 @@ private fun NavItem(label: String, icon: ImageVector, selected: Boolean, expande
 }
 
 @Composable
-fun LiveCard(item: Item, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.size(width = 200.dp, height = 112.dp)) {
+fun LiveCard(item: Item, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Focusable(onClick, modifier.size(width = 200.dp, height = 112.dp)) {
         Box(Modifier.fillMaxSize().background(PanelDeep)) {
             // channel logos are small and often square: fit them, don't crop
             item.poster?.let { AsyncImage(it, item.title, Modifier.fillMaxSize().padding(bottom = 26.dp, top = 8.dp), contentScale = ContentScale.Fit) }

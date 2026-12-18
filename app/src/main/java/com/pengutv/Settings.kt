@@ -73,7 +73,7 @@ fun SettingsHub(
     prefs: Prefs, onChanged: () -> Unit, onOpenSetup: () -> Unit, onOpenSources: () -> Unit,
     onOpenProfiles: () -> Unit, onExit: () -> Unit, onUpdate: (UpdateInfo) -> Unit = {}
 ) {
-    var cat by remember { mutableIntStateOf(0) }
+    var cat by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val shape = RoundedCornerShape(28.dp)
     Box(Modifier.fillMaxSize().padding(20.dp)) {
         LayoutRow(
@@ -82,7 +82,7 @@ fun SettingsHub(
         ) {
             Column(Modifier.width(250.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CATS.forEachIndexed { i, c ->
-                    Focusable({ if (i == CATS.lastIndex) onExit() else cat = i }, Modifier.fillMaxWidth(), onFocus = { cat = i }, shape = RoundedCornerShape(50)) { f ->
+                    Focusable({ if (i == CATS.lastIndex) onExit() else cat = i }, Modifier.fillMaxWidth().tvTarget("category/$i", i == cat), shape = RoundedCornerShape(50)) { f ->
                         LayoutRow(
                             Modifier.fillMaxWidth().background(if (f) Pill else if (cat == i) Color(0xFF22252B) else PanelDeep)
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
