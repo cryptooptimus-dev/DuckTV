@@ -37,8 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -193,26 +192,32 @@ object LiveLoader {
             val unique = cands.distinctBy { it.first.url }
             val total = unique.size
             val done = AtomicInteger(0)
-            val sem = Semaphore(4)
+            val cursor = AtomicInteger(0)
             val cl = Net.client.newBuilder()
                 .connectTimeout(6, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
 
-            val working = coroutineScope {
-                unique.map { (c, strict) ->
+            // Four workers, even if a playlist contains thousands of channels.
+            val verified = arrayOfNulls<Channel>(total)
+            coroutineScope {
+                List(minOf(4, total)) {
                     async {
-                        sem.withPermit {
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val i = cursor.getAndIncrement()
+                            if (i >= total) break
+                            val (c, strict) = unique[i]
                             val hgt = probe(c, cl)
                             val count = done.incrementAndGet()
                             if (count % 8 == 0 || count == total) onProgress(count, total)
-                            if (hgt == null) null
-                            else {
+                            if (hgt != null) {
                                 val eff = if (hgt > 0) hgt else c.h
-                                if (strict && eff < MIN_HEIGHT) null else c.copy(h = eff)
+                                if (!strict || eff >= MIN_HEIGHT) verified[i] = c.copy(h = eff)
                             }
                         }
                     }
-                }.awaitAll().filterNotNull()
+                }.awaitAll()
             }
+            val working = verified.filterNotNull()
             writeCache(ctx, prefs, working)
             working
         }

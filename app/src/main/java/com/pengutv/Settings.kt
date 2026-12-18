@@ -288,7 +288,7 @@ private fun AboutPane(prefs: Prefs, onUpdate: (UpdateInfo) -> Unit) {
     }
     val scope = rememberCoroutineScope()
     var upd by remember { mutableStateOf<String?>(null) }
-    SettingRow("Check for updates", upd ?: "You have version ${BuildConfig.VERSION_NAME}. New versions install over this one.", {
+    if (!BuildConfig.APPLICATION_ID.endsWith(".preview")) SettingRow("Check for updates", upd ?: "You have version ${BuildConfig.VERSION_NAME}. New versions install over this one.", {
         upd = "Checking…"
         scope.launch {
             val u = Updater.check()

@@ -1,5 +1,9 @@
 package com.pengutv
 
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -112,12 +116,12 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
     val query = input.trim()
     val key = query.lowercase()
     var attempt by remember { mutableStateOf(0) }
-    var submitted by remember { mutableStateOf(false) }
-    var moveToResult by remember { mutableStateOf(false) }
+    var submitted by rememberSaveable { mutableStateOf(false) }
+    var focusIndex by remember { mutableStateOf(-1) }
     var result by remember(key) { mutableStateOf(memory.pages[key]) }
     var error by remember(key) { mutableStateOf(false) }
     var loading by remember(key) { mutableStateOf(false) }
-    var next by remember(key) { mutableStateOf(false) }
+    var next by remember { mutableStateOf(false) }
     val titles = result?.titles.orEmpty()
 
     fun submit() {
@@ -126,9 +130,23 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
         memory.record(query)
         if (loading && submitted && !next) return
         submitted = true
-        moveToResult = true
+        focusIndex = 0
         next = false
         attempt++
+    }
+
+    var voiceMissing by remember { mutableStateOf(false) }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { reply ->
+        val word = reply.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.trim().orEmpty()
+        if (reply.resultCode == android.app.Activity.RESULT_OK && word.isNotBlank()) {
+            input = word
+            next = false
+            memory.record(word)
+            submitted = true
+            focusIndex = 0
+            attempt++
+        }
     }
 
     LaunchedEffect(key, attempt) {
@@ -136,6 +154,8 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
         if (query.isBlank() || (query.length < 2 && !submitted)) return@LaunchedEffect
         val previous = result
         if (previous != null && !next) {
+            error = false
+            if (previous.titles.isEmpty()) focusIndex = -1
             if (submitted) grid.scrollToItem(0)
             return@LaunchedEffect
         }
@@ -145,28 +165,29 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
             if (!submitted && !next) delay(400)
             val page = api(query, (previous?.page ?: 0) + 1)
             val merged = (previous?.titles.orEmpty() + page.titles).distinctBy(::itemKey)
-            result = page.copy(titles = merged)
-            memory.pages[key] = page.copy(titles = merged)
+            val current = page.copy(titles = merged)
+            result = current
+            memory.pages[key] = current
             if (previous == null) grid.scrollToItem(0)
-            else if (merged.size > previous.titles.size) grid.scrollToItem(previous.titles.size)
-            if (merged.isEmpty()) moveToResult = false
+            else if (merged.size > previous.titles.size && focusIndex >= 0) grid.scrollToItem(previous.titles.size)
+            if (focusIndex >= merged.size) focusIndex = -1
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
             error = true
-            moveToResult = false
+            focusIndex = -1
         } finally {
             loading = false
         }
     }
     Column(Modifier.fillMaxSize().padding(32.dp)
-        .onFocusChanged { if (!it.hasFocus) moveToResult = false }
+        .onFocusChanged { if (!it.hasFocus) focusIndex = -1 }
         .focusGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             input, {
                 input = it
                 submitted = false
-                moveToResult = false
+                focusIndex = -1
                 next = false
             }, label = { Text("Search movies & series") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().tvTarget("query", true).dpadEscape(),
@@ -177,7 +198,20 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
             Text("Add a TMDB key in Settings to search.", color = Color.LightGray)
             return@Column
         }
-        if (query.isNotEmpty()) Btn("Search", { submit() }, Modifier.tvTarget("submit"))
+        LayoutRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (query.isNotEmpty()) Btn("Search", { submit() }, Modifier.tvTarget("submit"))
+            if (voiceMissing) Text("Voice input unavailable on this device.", color = TextDim)
+            else Btn("Voice search", {
+                try {
+                    voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    voiceMissing = true
+                } catch (_: SecurityException) {
+                    voiceMissing = true
+                }
+            }, Modifier.tvTarget("voice"))
+        }
         when {
             error -> Btn("Search failed · Retry", { attempt++ })
             loading -> Text("Searching…", color = Color.LightGray)
@@ -187,7 +221,7 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(memory.recent.size) { i ->
                             val term = memory.recent[i]
-                            Btn(term, { input = term; next = false; submitted = true; moveToResult = true; attempt++ })
+                            Btn(term, { input = term; next = false; submitted = true; focusIndex = 0; attempt++ })
                         }
                     }
                     Btn("Clear history", { memory.recent.clear(); memory.pages.clear() })
@@ -205,10 +239,10 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
         ) {
             itemsIndexed(titles, key = { _, item -> itemKey(item) }) { i, item ->
                 val first = remember { FocusRequester() }
-                if (i == 0 && moveToResult && !loading) {
+                if (i == focusIndex && !loading) {
                     LaunchedEffect(attempt) {
                         first.requestFocus()
-                        moveToResult = false
+                        focusIndex = -1
                     }
                 }
                 PosterCard(item, onClick = { memory.record(query); onOpen(item) },
@@ -216,7 +250,7 @@ internal fun SearchContent(memory: SearchMemory, client: (suspend (String, Int) 
             }
             if (result?.hasNext == true && !error) item {
                 Btn(if (loading) "Loading…" else "More results", {
-                    if (!loading) { next = true; moveToResult = false; attempt++ }
+                    if (!loading) { next = true; focusIndex = titles.size; attempt++ }
                 })
             }
         }

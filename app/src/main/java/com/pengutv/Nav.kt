@@ -5,6 +5,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
 import androidx.activity.compose.BackHandler
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row as LayoutRow
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,7 +96,7 @@ internal fun NavRail(current: Screen, focus: FocusRoute, onNav: (Screen) -> Unit
     }
     Column(
         modifier.width(width).fillMaxHeight()
-            .onFocusChanged { expanded = it.hasFocus }
+            .onFocusChanged { expanded = it.hasFocus; if (it.hasFocus) focus.pending = false }
             .onPreviewKeyEvent {
                 it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight && returnToContent()
             }
@@ -105,11 +106,12 @@ internal fun NavRail(current: Screen, focus: FocusRoute, onNav: (Screen) -> Unit
             .padding(vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         entries.forEach { e ->
             val selected = if (e.target == Screen.Settings) isSettingsArea(section) else section == e.target
             NavItem(e.label, e.icon, selected, expanded, selectedItem) { if (current == e.target) returnToContent() else onNav(e.target) }
         }
-        Spacer(Modifier.weight(1f))
+        }
         NavItem("Buy me a coffee", Icons.Rounded.LocalCafe, current == Screen.Coffee, expanded, selectedItem) { onNav(Screen.Coffee) }
     }
 }

@@ -125,6 +125,7 @@ fun App() {
                 else -> {
                     val route = when (s) {
                         is Screen.More -> "more/${s.providerId}/${s.kind}"
+                        Screen.Home, Screen.Movies, Screen.Series -> "${s.javaClass.name}/${prefs.languages.joinToString()}"
                         else -> s.javaClass.name
                     }
                     saved.SaveableStateProvider(route) {

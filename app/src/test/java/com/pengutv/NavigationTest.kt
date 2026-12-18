@@ -1,6 +1,8 @@
 package com.pengutv
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row as TestRow
+import androidx.compose.ui.input.key.Key
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -67,6 +69,26 @@ class NavigationTest {
         field.assertIsFocused()
         assertEquals(listOf("ab", "abc"), started)
         assertEquals(setOf("abc"), memory.pages.keys)
+    }
+
+    @Test fun rightFromRailRestoresContentWithoutSelectingAnotherTab() {
+        var navigation: Screen? = null
+        ui.setContent {
+            RouteContent("movies") { route ->
+                TestRow {
+                    NavRail(Screen.Movies, route, { navigation = it })
+                    Btn("Film", {}, Modifier.tvTarget("film", true))
+                }
+            }
+        }
+        val poster = ui.onNodeWithText("Film")
+        poster.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        ui.onNodeWithContentDescription("Movies").assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        ui.onNodeWithContentDescription("Series").assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        poster.assertIsFocused()
+        assertNull(navigation)
     }
 
     @Test fun historyAndCacheStayBounded() {

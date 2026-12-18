@@ -60,11 +60,11 @@ import kotlinx.coroutines.launch
 fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: (Progress) -> Unit, onMore: (Item) -> Unit = {}, onSearch: () -> Unit = {}) {
     val ctx = LocalContext.current
     val lib = remember { Library.get(ctx) }
-    val langs = prefs.languages
-    val langKey = langs.joinToString(",")
+    val langs = remember { prefs.languages }
+    val langKey = remember(langs) { langs.joinToString(",") }
     val providers = remember(langKey) { providersFor(langs) }
     val selKey = remember(filter) { "${prefs.activeProfile}|${filter ?: "home"}" }
-    var selected by remember { mutableIntStateOf(HomeCache.sel[selKey] ?: -1) }   // -1 = For You, else provider ID
+    var selected by remember { mutableIntStateOf(HomeCache.sel[selKey]?.takeIf { id -> providers.any { it.id == id } } ?: -1) }   // -1 = For You, else provider ID
     val provider = providers.firstOrNull { it.id == selected }
     var logos by remember { mutableStateOf(HomeCache.logos ?: emptyMap()) }
     LaunchedEffect(Unit) { if (logos.isEmpty()) logos = Repository(prefs).providerLogos() }
@@ -87,7 +87,7 @@ fun HomeScreen(prefs: Prefs, filter: String?, onOpen: (Item) -> Unit, onResume: 
         }
     }
     val showContinue = provider == null && continueList.isNotEmpty()
-    val shown = if (showContinue) rows.take(3) else rows.take(4)
+    val shown = remember(rows, showContinue) { if (showContinue) rows.take(3) else rows.take(4) }
 
     var focused by remember(key) { mutableStateOf<Item?>(null) }
     var hint by remember { mutableStateOf<String?>(null) }

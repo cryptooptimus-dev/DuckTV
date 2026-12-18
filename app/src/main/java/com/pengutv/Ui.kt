@@ -29,7 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
@@ -96,10 +96,10 @@ fun Focusable(
     content: @Composable BoxScope.(Boolean) -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(115), label = "focusScale")
+    val zoom = animateFloatAsState(if (focused) 1.04f else 1f, tween(115), label = "focusScale")
     Box(
         modifier
-            .scale(scale)
+            .graphicsLayer { scaleX = zoom.value; scaleY = zoom.value }
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
             .shadow(if (focused) 4.dp else 0.dp, shape, clip = false)
             .border(2.dp, if (focused && ring) Color(0xCCFFFFFF) else Color.Transparent, shape)
