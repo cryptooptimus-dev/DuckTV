@@ -1,7 +1,6 @@
 package com.pengutv
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +39,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,10 +77,6 @@ fun NavRail(current: Screen, onNav: (Screen) -> Unit, modifier: Modifier = Modif
             .padding(vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Image(
-            painterResource(R.drawable.ic_logo_mark), null,
-            Modifier.padding(start = 18.dp, bottom = 12.dp).size(36.dp).clip(RoundedCornerShape(9.dp))
-        )
         entries.forEach { e ->
             val selected = if (e.target == Screen.Settings) isSettingsArea(current) else current == e.target
             NavItem(e.label, e.icon, selected, expanded) { onNav(e.target) }
